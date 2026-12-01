@@ -28,20 +28,31 @@ These parameters are mandatory, _unless_ a default value is available as describ
 - **ZSCAN_CLIENT_ID** and **ZSCAN_CLIENT_SECRET**: API credentials that can be obtained from the console (see the [Prerequisites](#prerequisites) section above).
 - **ZSCAN_INPUT_PATTERN**: the path to the binary or binaries relative to the current workspace.  Either exact filename or a wildcard is accepted. The script will _not_ look inside sub-folders.  No more than 5 files can match the pattern; if the pattern matches more than 5 files, you will need to narrow it down. This is done to minimize the possibility of including too many files by accident, e.g., by specifying `*.*`.  Please remember to enclose _patterns_ in quotes.  Single file path can be used with or without quotes.
 - **ZSCAN_TEAM_NAME**: name of the team to which this application belongs.  This is required only if submitting the application for the first time; values are ignored if the application already exists in the console and assigned to a team.  If not supplied, the application will be assigned to the 'Default' team
-- **ZSCAN_REPORT_FORMAT**: report format(s): `json`, `sarif`, `pdf`, comma/whitespace-separated combinations such as `sarif,pdf`, or `all` (default: `sarif`). One upload and assessment produces all requested formats. Unsupported values are ignored with a warning; if none are supported, the script falls back to `sarif`. If you plan on importing zScan results into GitLab Ultimate edition, use `sarif`. For more information on SARIF, see [OASIS Open](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html).
 
 ### Optional
 
-These parameters are optional, but may be used to supply additional information about the build and/or control the plugin's output.
+These parameters are optional and are grouped by their effect on report generation, build and step results, or network behavior.
 
+#### Report generation
+
+- **ZSCAN_REPORT_FORMAT**: report format(s): `json`, `sarif`, `pdf`, comma/whitespace-separated combinations such as `sarif,pdf`, or `all` (default: `sarif`). One upload and assessment produces all requested formats. Unsupported values are ignored with a warning; if none are supported, the script falls back to `sarif`. If you plan on importing zScan results into GitLab Ultimate edition, use `sarif`. For more information on SARIF, see [OASIS Open](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html).
 - **ZSCAN_REPORT_LOCATION**: destination folder for the vulnerability report. If not provided, the report is stored in the current workspace. Report location and name are important for [Job Artifact](https://docs.gitlab.com/ee/ci/jobs/job_artifacts.html) collection.
-- **ZSCAN_REPORT_FILE_NAME**: filename of the report. If not provided, the filename will be patterned as follows: zscan-results-\<AssessmentID\>.\<report-format\>, e.g., _zscan-results-123456789.sarif_.  **Note:** If provided, the filename will be used as-is, so if a pattern that matches multiple input files is used, only _the last report_ will be preserved.
-- **ZSCAN_WAIT_FOR_REPORT**: if set to "true" (default), the script will wait for the assessment report to be complete. Otherwise, the script will exit after uploading the binary to zScan.  The assessment report can be obtained through the console. Report filename and location parameters are ignored. No artifact will be produced.
-- **ZSCAN_POLLING_INTERVAL**: wait time for polling the server in seconds. 30 seconds is the default.
-- **ZSCAN_REPORT_TIMEOUT**: legacy maximum time to wait for assessment completion, in seconds. The default is 2700 seconds (45 minutes). Prefer **ZSCAN_STATUS_TIMEOUT_MINUTES** for new configurations.
+- **ZSCAN_REPORT_FILE_NAME**: filename of the report. If not provided, the filename will be patterned as follows: zscan-results-\<AssessmentID\>.\<report-format\>, e.g., _zscan-results-123456789.sarif_. **Note:** If provided, the filename will be used as-is, so if a pattern that matches multiple input files is used, only _the last report_ will be preserved.
+- **ZSCAN_WAIT_FOR_REPORT**: if set to `true` (default), the script will wait for the assessment report to be complete. Otherwise, the script exits after uploading the binary to zScan. The assessment report can be obtained through the console. Report filename and location parameters are ignored and no artifact is produced.
+
+#### Build and step results
+
 - **ZSCAN_FAIL_ON_SCAN_FINDINGS**: set to `true` to fail the GitLab job when findings match the selected evaluation mode and minimum severity. Defaults to `false`; requires **ZSCAN_WAIT_FOR_REPORT=true**.
 - **ZSCAN_SCAN_EVALUATION_MODE**: `any_finding` (default) or `unaccepted_finding_only`. The latter gates only on findings whose `accepted_status` is `false`.
 - **ZSCAN_MINIMUM_SEVERITY**: lowest severity that triggers gating: `informational`, `low` (default), `medium`, `high`, or `critical`. `Best Practices` and unknown severities are excluded.
+- **ZSCAN_BRANCH**: source code branch that the build is based on.
+- **ZSCAN_BUILD_NUMBER**: application build number.
+- **ZSCAN_ENVIRONMENT**: target environment, e.g., uat, dev, prod.
+
+#### Network retries and timeouts
+
+These settings control network reliability and polling behavior and usually do not need to change.
+
 - **ZSCAN_RETRY_ATTEMPTS**: total attempts for each transiently failing request, from 1 to 10 (default: 3).
 - **ZSCAN_RETRY_DELAY_SECONDS**: initial delay between retries, from 0 to 60 seconds (default: 5).
 - **ZSCAN_RETRY_BACKOFF_FACTOR**: exponential retry delay multiplier, from 1 to 5 (default: 2; delays are capped at 60 seconds).
@@ -49,9 +60,8 @@ These parameters are optional, but may be used to supply additional information 
 - **ZSCAN_STATUS_POLL_INTERVAL_SECONDS**: status polling interval, from 5 to 300 seconds (default: 30). The legacy **ZSCAN_POLLING_INTERVAL** remains supported.
 - **ZSCAN_REPORT_TIMEOUT_MINUTES**: maximum wait for each report, from 1 to 180 minutes (default: 20).
 - **ZSCAN_REPORT_POLL_INTERVAL_SECONDS**: interval between report download attempts, from 1 to 120 seconds (default: 6).
-- **ZSCAN_BRANCH**: source code branch that the build is based on.
-- **ZSCAN_BUILD_NUMBER**: application build number.
-- **ZSCAN_ENVIRONMENT**: target environment, e.g., uat, dev, prod.
+- **ZSCAN_REPORT_TIMEOUT**: legacy maximum time to wait for assessment completion, in seconds. The default is 2700 seconds (45 minutes). Prefer **ZSCAN_STATUS_TIMEOUT_MINUTES** for new configurations.
+- **ZSCAN_POLLING_INTERVAL**: legacy wait time for polling the server in seconds. 30 seconds is the default; prefer **ZSCAN_STATUS_POLL_INTERVAL_SECONDS** for new configurations.
 
 ### Network retries
 
