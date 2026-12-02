@@ -65,7 +65,7 @@ These settings control network reliability and polling behavior and usually do n
 
 ### Network retries
 
-Requests retry network failures and transient HTTP responses (`408`, `429`, `500`, `502`, `503`, and `504`) using bounded exponential backoff. Status polling treats `404` as not ready; report downloads also treat `404` and `425` as not ready and keep polling until the configured timeout. Authentication failures and other non-transient HTTP errors are not retried. Failed uploads, assessment failures/timeouts, report errors, and configured finding thresholds fail the GitLab job.
+Requests retry network failures and transient HTTP responses (`408`, `429`, `500`, `502`, `503`, and `504`) using bounded exponential backoff. A `401` on an authenticated request triggers one access-token refresh and one request retry. Status polling treats `404` as not ready; report downloads also treat `404` and `425` as not ready and keep polling until the configured timeout. Other non-transient HTTP errors are not retried. Failed uploads, assessment failures/timeouts, report errors, and configured finding thresholds fail the GitLab job.
 
 ### Multiple reports and build gating
 

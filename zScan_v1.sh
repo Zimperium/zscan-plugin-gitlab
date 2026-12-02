@@ -154,13 +154,68 @@ curl_with_retries() {
   done
 }
 
+refresh_access_token() {
+  local refresh_response new_access_token new_refresh_token
+
+  if ! curl_with_retries refresh_response "" --location --request POST "${server_url}${refresh_token_url}" \
+    --header 'Content-Type: application/json' \
+    --fail \
+    --data-raw "{ \"refreshToken\": \"${refresh_token}\" }"; then
+    return 1
+  fi
+
+  new_access_token=$(echo "$refresh_response" | jq -r '.accessToken // empty')
+  if [ -z "$new_access_token" ]; then
+    echo "Error: token refresh response did not contain an access token."
+    return 1
+  fi
+
+  new_refresh_token=$(echo "$refresh_response" | jq -r '.refreshToken // empty')
+  access_token=$new_access_token
+  [ -z "$new_refresh_token" ] || refresh_token=$new_refresh_token
+  AUTH_HEADER="Authorization: Bearer ${access_token}"
+}
+
+curl_with_auth_refresh() {
+  local result_variable="$1" extra_retryable_statuses="$2" request_status request_exit_status
+  local index
+  local -a request_args
+  shift 2
+  request_args=("$@")
+
+  if curl_with_retries "$result_variable" "$extra_retryable_statuses" "${request_args[@]}"; then
+    return 0
+  fi
+
+  request_status="$CURL_HTTP_STATUS"
+  request_exit_status="$CURL_EXIT_STATUS"
+  if [ "$request_status" != 401 ]; then
+    return "$request_exit_status"
+  fi
+
+  echo "Received HTTP 401; refreshing access token and retrying the request once."
+  if ! refresh_access_token; then
+    echo "Error: unable to refresh access token after HTTP 401."
+    CURL_HTTP_STATUS="$request_status"
+    CURL_EXIT_STATUS="$request_exit_status"
+    return "$request_exit_status"
+  fi
+
+  for index in "${!request_args[@]}"; do
+    case "${request_args[index]}" in
+      "Authorization: Bearer "*) request_args[index]="$AUTH_HEADER" ;;
+    esac
+  done
+  curl_with_retries "$result_variable" "$extra_retryable_statuses" "${request_args[@]}"
+}
+
 download_report_file() {
   local output_file="$1" report_url="$2"
   local end_time=$(( $(date +%s) + report_timeout_minutes * 60 ))
 
   while [ "$(date +%s)" -lt "$end_time" ]; do
     rm -f -- "$output_file"
-    if curl_with_retries ignored_response "404 425" --fail -o "$output_file" \
+    if curl_with_auth_refresh ignored_response "404 425" --fail -o "$output_file" \
       -H "${AUTH_HEADER}" "$report_url"; then
       if [ -s "$output_file" ]; then
         return 0
@@ -187,7 +242,7 @@ download_report_file() {
 fetch_pdf_report_url() {
   local end_time=$(( $(date +%s) + report_timeout_minutes * 60 ))
   while [ "$(date +%s)" -lt "$end_time" ]; do
-    if curl_with_retries response "404 425" --fail \
+    if curl_with_auth_refresh response "404 425" --fail \
       -H "${AUTH_HEADER}" "${server_url}${download_assessment_url}/${AssessmentID}/report"; then
       report_url=$(echo "$response" | jq -r '.cdn_link // empty' 2>/dev/null)
       if [ -n "$report_url" ]; then
@@ -405,7 +460,7 @@ echo "Processing ${file_count} files matching the pattern '${input_pattern}'."
 for input_file in "${input_files[@]}"; do
   echo "Uploading Binary: ${input_file}"
 
-  if curl_with_retries response "" --fail -X POST \
+  if curl_with_auth_refresh response "" --fail -X POST \
     -H "${AUTH_HEADER}" \
     -F "buildFile=@${input_file}" \
     -F "buildNumber=${build_number}" \
@@ -454,7 +509,7 @@ for input_file in "${input_files[@]}"; do
   if [ "$teamId" = "null" ]; then
     echo "Assigning the application to team $team_name."
 
-    if ! curl_with_retries teams_response "" --fail --location --request GET "${server_url}${teams_url}" \
+    if ! curl_with_auth_refresh teams_response "" --fail --location --request GET "${server_url}${teams_url}" \
       --header "${AUTH_HEADER}"; then
       echo "Warning: Failed to retrieve the team list (HTTP ${CURL_HTTP_STATUS:-unknown}); continuing with scan."
     else
@@ -471,7 +526,7 @@ for input_file in "${input_files[@]}"; do
         echo "Warning: Could not find team '$team_name' or the Default team; continuing with scan."
       else
         echo "Assigning application to team '$team_name' (ID: $teamId)."
-        if ! curl_with_retries second_response "" --fail --location --request PUT "${server_url}${complete_upload_url}/${zdevAppId}/upload" \
+        if ! curl_with_auth_refresh second_response "" --fail --location --request PUT "${server_url}${complete_upload_url}/${zdevAppId}/upload" \
           --header "Content-Type: application/json" \
           --header "${AUTH_HEADER}" \
           --data "{
@@ -498,7 +553,7 @@ for input_file in "${input_files[@]}"; do
   ScanStatus="Submitted"
   malformed_status_count=0
   while [ "$(date +%s)" -lt "$end_time" ]; do
-    if curl_with_retries response "404" --fail -X GET \
+    if curl_with_auth_refresh response "404" --fail -X GET \
       -H "${AUTH_HEADER}" \
       -H "Content-Type: application/json" \
       "${server_url}${status_url}${buildId}"; then
@@ -556,21 +611,11 @@ for input_file in "${input_files[@]}"; do
 
   echo "Refreshing access token..."
   prev_access_token=$access_token
-  if curl_with_retries response "" --location --request POST "${server_url}${refresh_token_url}" \
-    --header 'Content-Type: application/json' \
-    --fail \
-    --data-raw "{ \"refreshToken\": \"${refresh_token}\" }"; then
-    access_token=$(echo "$response" | jq -r '.accessToken // empty')
-    refresh_token=$(echo "$response" | jq -r '.refreshToken // empty')
-    if [ -z "$access_token" ]; then
-      echo "Warning: access token was not returned; reusing the existing token."
-      access_token=$prev_access_token
-    fi
-  else
+  if ! refresh_access_token; then
     echo "Warning: unable to refresh access token; reusing the existing token."
     access_token=$prev_access_token
+    AUTH_HEADER="Authorization: Bearer ${access_token}"
   fi
-  AUTH_HEADER="Authorization: Bearer ${access_token}"
 
   if [ "${#report_formats[@]}" -eq 1 ]; then
     if [ -n "$report_file_name" ]; then
